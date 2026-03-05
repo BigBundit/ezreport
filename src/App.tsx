@@ -15,7 +15,8 @@ import {
   X,
   Minus,
   Image as ImageIcon,
-  Download
+  Download,
+  ClipboardPaste
 } from "lucide-react";
 import { toPng } from "html-to-image";
 import { UpdateReport, UpdateItem, TestItem, UpdateStatus } from "./types";
@@ -46,6 +47,8 @@ export default function App() {
   const [report, setReport] = useState<UpdateReport>(INITIAL_REPORT);
   const [copySuccess, setCopySuccess] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [importText, setImportText] = useState("");
   const previewRef = useRef<HTMLDivElement>(null);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
@@ -83,6 +86,75 @@ export default function App() {
       ...prev,
       tests: prev.tests.map(item => item.id === id ? { ...item, [field]: value } : item)
     }));
+  };
+
+  const handleImport = () => {
+    const lines = importText.split('\n').map(l => l.trim()).filter(l => l);
+    const newUpdates: UpdateItem[] = [];
+    
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      
+      // Check for WordPress multi-line format:
+      // "You have version 2.4.20 installed. Update to 2.4.27."
+      const wpMatch = line.match(/version\s+([\d\.]+)\s+installed\.\s*Update\s+to\s+([\d\.]+)/i);
+      
+      if (wpMatch) {
+        const oldV = wpMatch[1];
+        const newV = wpMatch[2];
+        
+        // The name should be the previous line
+        let name = "Unknown Plugin";
+        if (i > 0) {
+          name = lines[i - 1];
+        }
+        
+        newUpdates.push({
+          id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
+          name: name,
+          oldVersion: oldV,
+          newVersion: newV
+        });
+        
+        continue; // Skip single-line parsing for this line
+      }
+
+      // Skip noise lines that might accidentally match the single-line parser
+      if (line.toLowerCase().startsWith('compatibility with')) continue;
+      if (line.toLowerCase().includes('view version')) continue;
+
+      // Fallback: Single-line format (e.g., "WordPress 6.3 -> 6.4")
+      const versionRegex = /\b\d+(?:\.\d+)*\b/g;
+      const matches = Array.from(line.matchAll(versionRegex)) as RegExpMatchArray[];
+      
+      if (matches.length >= 2) {
+        const oldMatch = matches[matches.length - 2];
+        const newMatch = matches[matches.length - 1];
+        
+        const oldV = oldMatch[0];
+        const newV = newMatch[0];
+        
+        let name = line.substring(0, oldMatch.index as number).trim();
+        name = name.replace(/(v|version|updated from|from|:|to|→|->|=>|-|\s)+$/i, '').trim();
+        
+        if (name && name.toLowerCase() !== 'update' && name.toLowerCase() !== 'version') {
+          newUpdates.push({
+            id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
+            name: name,
+            oldVersion: oldV,
+            newVersion: newV
+          });
+        }
+      }
+    }
+
+    if (newUpdates.length > 0) {
+      setReport(prev => ({ ...prev, updates: [...prev.updates, ...newUpdates] }));
+      setImportText("");
+      setShowImport(false);
+    } else {
+      alert("No valid updates found. Please ensure your text contains names and version numbers.");
+    }
   };
 
   const generatePlainTextReport = () => {
@@ -263,13 +335,48 @@ export default function App() {
                   <Plus className="w-5 h-5 text-stone-400" />
                   Updates
                 </h2>
-                <button 
-                  onClick={addUpdateItem}
-                  className="text-xs font-bold uppercase tracking-wider text-emerald-600 hover:text-emerald-700 flex items-center gap-1"
-                >
-                  <Plus className="w-3 h-3" /> Add Item
-                </button>
+                <div className="flex items-center gap-3">
+                  <button 
+                    onClick={() => setShowImport(!showImport)}
+                    className="text-xs font-bold uppercase tracking-wider text-stone-500 hover:text-stone-700 flex items-center gap-1"
+                  >
+                    <ClipboardPaste className="w-3 h-3" /> Import
+                  </button>
+                  <button 
+                    onClick={addUpdateItem}
+                    className="text-xs font-bold uppercase tracking-wider text-emerald-600 hover:text-emerald-700 flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" /> Add Item
+                  </button>
+                </div>
               </div>
+
+              {showImport && (
+                <div className="mb-4 p-4 bg-stone-50 border border-stone-200 rounded-xl space-y-3 animate-in fade-in slide-in-from-top-2">
+                  <label className="text-xs font-bold uppercase tracking-wider text-stone-500">Paste Update Log</label>
+                  <textarea
+                    value={importText}
+                    onChange={(e) => setImportText(e.target.value)}
+                    placeholder="Example:&#10;WordPress 6.3 -> 6.4&#10;Elementor 3.18 to 3.19"
+                    className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none resize-y min-h-[100px] text-sm"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button 
+                      onClick={() => setShowImport(false)}
+                      className="px-4 py-2 text-xs font-bold uppercase tracking-wider text-stone-500 hover:bg-stone-200 rounded-lg transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button 
+                      onClick={handleImport}
+                      className="px-4 py-2 text-xs font-bold uppercase tracking-wider bg-emerald-600 text-white hover:bg-emerald-700 rounded-lg transition-colors"
+                    >
+                      Process Import
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-3">
                 {report.updates.map((item) => (
                   <div key={item.id} className="flex items-end gap-2 group">
