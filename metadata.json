@@ -1,0 +1,5 @@
+{
+  "name": "Website Update Reporter",
+  "description": "A tool to generate and manage website update reports, including backup status, maintenance mode, and update details.",
+  "requestFramePermissions": []
+}
